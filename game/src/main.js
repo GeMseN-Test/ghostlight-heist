@@ -451,8 +451,8 @@ function drawCoin(coin) {
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
   ctx.beginPath(); ctx.ellipse(coin.x, coin.y + 3, 5 - lift * 0.12, 2, 0, 0, Math.PI * 2); ctx.fill();
   const face = Math.cos(coin.spin || 0);
-  const rx = Math.max(1.1, Math.abs(face) * 6.5); // 13px face -> 2px edge
-  const ry = 6.5;
+  const rx = Math.max(1.2, Math.abs(face) * 8); // 16px face -> 2px edge
+  const ry = 8;
   // Rim first, face inside it; edge-on, the rim IS the coin.
   ctx.fillStyle = '#76501f';
   ctx.beginPath(); ctx.ellipse(coin.x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
@@ -495,17 +495,17 @@ function drawCamera(c) {
   ctx.beginPath(); ctx.moveTo(plateX, plateY - 1); ctx.lineTo(pivotX, pivotY - 1); ctx.stroke();
   // Housing: 22x12 charcoal box, lens at the front under a short hood.
   ctx.save();
-  ctx.translate(c.x, c.y); ctx.rotate(c.angle); ctx.scale(1.18, 1.18);
+  ctx.translate(c.x, c.y); ctx.rotate(c.angle); ctx.scale(1.34, 1.34);
   ctx.fillStyle = 'rgba(0,0,0,0.45)';
   ctx.fillRect(-10, -4, 23, 12); // drop shadow, offset down-screen-ish
-  ctx.fillStyle = '#30343c';
+  ctx.fillStyle = '#c3c9d4';
   ctx.beginPath(); ctx.roundRect(-11, -6, 22, 12, 2.5); ctx.fill();
-  ctx.strokeStyle = '#79828d'; ctx.lineWidth = 1.1; ctx.stroke();
-  ctx.fillStyle = '#454c57';
+  ctx.strokeStyle = '#4c545f'; ctx.lineWidth = 1.1; ctx.stroke();
+  ctx.fillStyle = '#eef1f6';
   ctx.fillRect(-11, -6, 22, 3); // top edge highlight
-  ctx.fillStyle = '#1d2129';
+  ctx.fillStyle = '#98a0ac';
   ctx.fillRect(6, -6.8, 6.5, 13.6); // hood overhang
-  ctx.strokeStyle = '#79828d'; ctx.strokeRect(6, -6.8, 6.5, 13.6);
+  ctx.strokeStyle = '#4c545f'; ctx.strokeRect(6, -6.8, 6.5, 13.6);
   // Lens: dark glass, blue glint, red record dot at its heart.
   ctx.fillStyle = '#0a0e16';
   ctx.beginPath(); ctx.ellipse(10.5, 0, 2.6, 4.4, 0, 0, Math.PI * 2); ctx.fill();
@@ -532,19 +532,20 @@ function drawCamera(c) {
 function suspicionBar(x, y, value) {
   if (value < 4) return;
   ctx.fillStyle = 'rgba(0,0,0,0.65)';
-  ctx.fillRect(x - 18, y - 30, 36, 6);
+  ctx.fillRect(x - 18, y - 70, 36, 6);
   ctx.fillStyle = value > 85 ? '#ff4632' : value > 45 ? '#ffb03c' : '#ffe296';
-  ctx.fillRect(x - 17, y - 29, 34 * (value / 100), 4);
+  ctx.fillRect(x - 17, y - 69, 34 * (value / 100), 4);
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 13px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText(value > 85 ? '!' : '?', x, y - 34);
+  ctx.fillText(value > 85 ? '!' : '?', x, y - 74);
 }
 
-// --- Characters, drawn facing +x then rotated to the actor's angle. -------
-// Silhouette first (Codex design review): thief = wide hat + tapered coat +
-// mask; guard = square shoulders + peaked cap + flashlight in hand. Legs and
-// free arm swing with stride phase; sneaking crouches the thief forward.
+// --- Characters: 3/4 view, anchored at the feet, built upward on screen ---
+// Codex design review (16 Dec): head overlaps shoulders, chest/back visible,
+// feet separated with toes along heading — that is what reads as 3/4 instead
+// of a flat top-down icon. Facing comes from hood opening / cap brim /
+// flashlight direction; north shows the backpack, south shows straps.
 function limb(x1, y1, x2, y2, w, color) {
   ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round';
   ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
@@ -553,92 +554,166 @@ function blob(x, y, rx, ry, color) {
   ctx.fillStyle = color;
   ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
 }
+function rrect(x, y, w, h, r, color, stroke) {
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill();
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1.3; ctx.stroke(); }
+}
+// Shared legs: planted boot holds, free boot swings along the heading.
+function drawLegs(fx, fy, wf, swing, moving, pants) {
+  const step = moving ? swing * 7 : 0;
+  const liftL = moving ? Math.max(0, Math.cos(swingPhase)) * 2.4 : 0;
+  const liftR = moving ? Math.max(0, -Math.cos(swingPhase)) * 2.4 : 0;
+  const hipY = -17;
+  const footL = { x: -5.5 * wf + fx * step, y: -1 + fy * step * 0.35 - liftL };
+  const footR = { x: 5.5 * wf - fx * step, y: -1 - fy * step * 0.35 - liftR };
+  limb(-4.5 * wf, hipY, footL.x, footL.y - 2, 6, pants);
+  limb(4.5 * wf, hipY, footR.x, footR.y - 2, 6, pants);
+  blob(footL.x + fx * 2, footL.y, 4.6, 2.9, '#0b0e14'); // boots, toes to heading
+  blob(footR.x + fx * 2, footR.y, 4.6, 2.9, '#0b0e14');
+}
+let swingPhase = 0;
 
 function drawThief(p, scale = 1) {
-  const swing = p.movingNow || p.moving ? Math.sin(p.walk || 0) : 0;
-  const crouch = p.sneak ? 2.5 : 0;
+  const fx = Math.cos(p.angle), fy = Math.sin(p.angle);
+  const wf = 0.74 + 0.26 * Math.abs(fy); // broad chest S/N, narrower side-on
+  const moving = p.movingNow || p.moving;
+  swingPhase = p.walk || 0;
+  const swing = moving ? Math.sin(p.walk || 0) : 0;
+  const bob = moving ? Math.abs(Math.cos(p.walk || 0)) * 1.7 : 0;
+  const crouch = p.sneak ? 4 : 0;
+  const lean = fx * (p.sneak ? 4 : 1.5);
   ctx.save();
-  ctx.translate(p.x, p.y); ctx.rotate(p.angle); ctx.scale(scale, scale);
-  blob(1, 3, 14, 10, 'rgba(0,0,0,0.45)'); // ground shadow
-  // Boots stepping fore/aft, dark trousers.
-  limb(-3, -5, -6 + swing * 5, -6, 4.5, '#232c42');
-  limb(-3, 5, -6 - swing * 5, 6, 4.5, '#232c42');
-  blob(-7 + swing * 5, -6, 3.4, 2.4, '#0d1017');
-  blob(-7 - swing * 5, 6, 3.4, 2.4, '#0d1017');
-  // Scarf tail streaming behind.
-  ctx.fillStyle = '#b8433a';
+  ctx.translate(p.x, p.y); ctx.scale(scale, scale);
+  blob(0, 2, 16, 5.5, 'rgba(0,0,0,0.5)'); // contact shadow at the feet
+  drawLegs(fx, fy, wf, swing, moving, '#1a2233');
+  const hipY = -17 - bob + crouch * 0.4, shY = -35 - bob + crouch;
+  // Brown backpack: full pack on the back (north/side), peeking past the
+  // shoulders from the front, where the straps carry the cue instead.
+  const packBounce = moving ? Math.abs(Math.cos((p.walk || 0) - 0.7)) * 1.6 : 0;
+  const packX = -fx * 7, packY = shY + 3 - packBounce;
+  if (fy < 0.45) {
+    rrect(packX - 10, packY, 20, 23, 6, '#7a5230', '#a97c46');
+    rrect(packX - 10, packY, 20, 9, 6, '#96683c'); // top flap, warm highlight
+    rrect(packX - 6, packY + 12, 12, 8, 3, '#654326', '#a97c46'); // pocket
+    if (hasRelic && p === player) blob(packX, packY + 4, 3, 3, '#ffd24d');
+  }
+  // Cloak torso: wide shoulders tapering to the waist, cool rim light so the
+  // dark hood and coat separate from the dark floor.
+  ctx.fillStyle = p.sneak ? '#27334a' : '#2f3c56';
+  ctx.strokeStyle = '#9db4d4'; ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(-6, 0); ctx.lineTo(-16 - Math.abs(swing) * 3, -3 + swing * 2);
-  ctx.lineTo(-15, 3); ctx.closePath(); ctx.fill();
-  // Tapered coat: wide shoulders, narrow waist, pale rim so it pops on dark.
-  ctx.fillStyle = p.sneak ? '#2e4a6e' : '#3d5f8a';
-  ctx.strokeStyle = '#a8c8e8'; ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(7 + crouch, -8); ctx.lineTo(9 + crouch, 0); ctx.lineTo(7 + crouch, 8);
-  ctx.lineTo(-8, 5.5); ctx.lineTo(-10, 0); ctx.lineTo(-8, -5.5);
+  ctx.moveTo(lean - 13 * wf, shY + 3);
+  ctx.quadraticCurveTo(lean, shY - 4, lean + 13 * wf, shY + 3);
+  ctx.lineTo(lean + 9 * wf, hipY + 2);
+  ctx.quadraticCurveTo(lean, hipY + 6, lean - 9 * wf, hipY + 2);
   ctx.closePath(); ctx.fill(); ctx.stroke();
-  limb(-2, -6, -2, 6, 2.4, '#1c2c44'); // belt
-  blob(-5, 6.5, 3.6, 2.8, '#6b4a26'); // satchel
-  if (hasRelic && p === player) blob(-5, 6.5, 1.8, 1.8, '#ffd24d');
-  // Arms tucked, swinging opposite the legs; skin hands.
-  limb(5 + crouch, -8, 1 - swing * 4, -11, 4, '#33527a');
-  limb(5 + crouch, 8, 1 + swing * 4, 11, 4, '#33527a');
-  blob(1 - swing * 4, -11, 2.2, 2.2, '#e8c39a');
-  blob(1 + swing * 4, 11, 2.2, 2.2, '#e8c39a');
-  // Head: skin, charcoal mask band across the eyes, wide-brim hat.
-  const hx = 8 + crouch;
-  blob(hx, 0, 5.6, 5.2, '#e8c39a');
-  ctx.fillStyle = '#141a28';
-  ctx.fillRect(hx + 1.5, -5.2, 4.6, 10.4); // mask
-  blob(hx + 4.4, -2.4, 1.25, 1.25, '#fff');
-  blob(hx + 4.4, 2.4, 1.25, 1.25, '#fff');
-  blob(hx - 1, 0, 7.0, 6.0, '#1d2c47'); // brim
-  ctx.strokeStyle = '#7fa6cc'; ctx.lineWidth = 1.3;
-  ctx.beginPath(); ctx.ellipse(hx - 1, 0, 7.0, 6.0, 0, 0, Math.PI * 2); ctx.stroke();
-  blob(hx - 1.6, 0, 4.3, 3.8, '#2b4066'); // crown
-  limb(hx - 6.4, -3.4, hx - 6.4, 3.4, 2, '#b8433a'); // hat band
+  if (fy >= 0.45) { // front view: warm backpack straps over the chest
+    limb(lean - 8 * wf, shY + 1, lean - 6 * wf, hipY + 1, 4, '#96683c');
+    limb(lean + 8 * wf, shY + 1, lean + 6 * wf, hipY + 1, 4, '#96683c');
+    blob(lean, shY + 11, 2, 2, '#c9a15a'); // strap buckle
+  }
+  // Arms swing opposite the legs; skin hands.
+  const armSwing = moving ? swing * 4.5 : 0;
+  limb(lean - 12 * wf, shY + 3, lean - 15 * wf + fx * armSwing, shY + 17, 5.5, '#26334b');
+  blob(lean - 15 * wf + fx * armSwing, shY + 18, 2.7, 2.7, '#e8c39a');
+  limb(lean + 12 * wf, shY + 3, lean + 15 * wf - fx * armSwing, shY + 17, 5.5, '#2f3c56');
+  blob(lean + 15 * wf - fx * armSwing, shY + 18, 2.7, 2.7, '#e8c39a');
+  // Hood: big rounded crown overlapping the shoulders, point trailing
+  // behind, dark face opening on the leading side with a pale lip.
+  const hx = lean + fx * 3.5, hy = shY - 9;
+  ctx.fillStyle = '#232d42';
+  ctx.beginPath();
+  ctx.moveTo(hx - fx * 6, hy - 9);
+  ctx.lineTo(hx - fx * 15, hy - 13 + fy * 3); // hood point
+  ctx.lineTo(hx - fx * 8, hy + 2);
+  ctx.closePath(); ctx.fill();
+  blob(hx, hy, 10.5, 11, '#33415e');
+  ctx.strokeStyle = '#aebfd8'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.ellipse(hx, hy, 10.5, 11, 0, Math.PI * 0.9, Math.PI * 1.9); ctx.stroke();
+  if (fy > -0.6) {
+    blob(hx + fx * 4.2, hy + 2 + fy * 1.5, 6, 7, '#0a0d15'); // face in shadow
+    if (fy > 0.05) { // eyes catch the light only when he faces you
+      blob(hx + fx * 4.2 - 2.4, hy + 1, 1.1, 1.1, '#ffe9a8');
+      blob(hx + fx * 4.2 + 2.4, hy + 1, 1.1, 1.1, '#ffe9a8');
+    }
+    ctx.strokeStyle = '#c7d5ea'; ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(hx + fx * 4.2, hy + 2 + fy * 1.5, 6.4, 7.4, 0,
+      Math.atan2(fy, fx) - 1.9, Math.atan2(fy, fx) + 1.9);
+    ctx.stroke(); // hood lip on the leading edge
+  }
   ctx.restore();
 }
 
 function drawGuard(g, scale = 1) {
-  const swing = g.movingNow ? Math.sin(g.walk || 0) : 0;
+  const fx = Math.cos(g.angle), fy = Math.sin(g.angle);
+  const wf = 0.74 + 0.26 * Math.abs(fy);
+  const moving = g.movingNow;
+  swingPhase = g.walk || 0;
+  const swing = moving ? Math.sin(g.walk || 0) : 0;
+  const bob = moving ? Math.abs(Math.cos(g.walk || 0)) * 1.5 : 0;
   const alert = g.state === 'alert';
   ctx.save();
-  ctx.translate(g.x, g.y); ctx.rotate(g.angle); ctx.scale(scale, scale);
-  blob(1, 3, 14, 10, 'rgba(0,0,0,0.45)');
-  limb(-3, -5, -6 + swing * 5, -6, 4.8, '#2a3049');
-  limb(-3, 5, -6 - swing * 5, 6, 4.8, '#2a3049');
-  blob(-7 + swing * 5, -6, 3.6, 2.5, '#0d1017');
-  blob(-7 - swing * 5, 6, 3.6, 2.5, '#0d1017');
-  // Boxy uniform jacket, square shoulders, gold tabs, dark belt.
-  ctx.fillStyle = alert ? '#8a3a34' : '#5c6248';
-  ctx.strokeStyle = alert ? '#ffb0a0' : '#d8d2ae'; ctx.lineWidth = 1.6;
+  ctx.translate(g.x, g.y); ctx.scale(scale, scale);
+  blob(0, 2, 16, 5.5, 'rgba(0,0,0,0.5)');
+  drawLegs(fx, fy, wf, swing, moving, '#1d2a4a'); // navy trousers
+  const hipY = -17 - bob, shY = -35 - bob;
+  const lean = fx * 1.5;
+  // Broad blue uniform jacket, square shoulders, belt and gold details.
+  ctx.fillStyle = alert ? '#5a3d68' : '#2e4d8f';
+  ctx.strokeStyle = alert ? '#ffb0a0' : '#a9c2e8'; ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(8, -9); ctx.lineTo(10, 0); ctx.lineTo(8, 9);
-  ctx.lineTo(-8, 8); ctx.lineTo(-9, 0); ctx.lineTo(-8, -8);
+  ctx.moveTo(lean - 13.5 * wf, shY + 3);
+  ctx.quadraticCurveTo(lean, shY - 4, lean + 13.5 * wf, shY + 3);
+  ctx.lineTo(lean + 10 * wf, hipY + 2);
+  ctx.quadraticCurveTo(lean, hipY + 6, lean - 10 * wf, hipY + 2);
   ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#e8c85a';
-  ctx.fillRect(4, -10.5, 5, 3); ctx.fillRect(4, 7.5, 5, 3); // shoulder tabs
-  limb(-2, -7.5, -2, 7.5, 2.6, '#1c1f2c'); // belt
-  blob(3, 0, 1.4, 1.4, '#e8c85a'); // chest badge
-  // Free arm swings; torch arm stays locked forward holding the flashlight.
-  limb(6, 9, 2 + swing * 4, 12, 4.2, alert ? '#7c332e' : '#4e543e');
-  blob(2 + swing * 4, 12, 2.2, 2.2, '#e8c39a');
-  limb(6, -9, 13, -6, 4.2, alert ? '#7c332e' : '#4e543e');
-  blob(13, -6, 2.3, 2.3, '#e8c39a');
-  ctx.fillStyle = '#22262f'; // flashlight body + ivory lens at the beam origin
-  ctx.fillRect(13, -8.2, 7, 4.4);
-  blob(20.5, -6, 2.4, 2.8, '#fff0b5');
-  // Head with peaked cap and pale visor pointing the way he looks.
-  blob(8, 0, 5.6, 5.2, '#e8c39a');
-  blob(12.2, -2.4, 1.15, 1.15, '#141a28');
-  blob(12.2, 2.4, 1.15, 1.15, '#141a28');
-  blob(6.4, 0, 5.3, 5.0, '#26355c'); // cap crown
-  ctx.strokeStyle = '#8fa8cc'; ctx.lineWidth = 1.2;
-  ctx.beginPath(); ctx.ellipse(6.4, 0, 5.3, 5.0, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = '#d1c5a0'; // visor
-  ctx.beginPath(); ctx.ellipse(12.6, 0, 3.6, 5, 0, -1.2, 1.2); ctx.fill();
-  blob(6.4, 0, 1.6, 1.6, '#e8c85a'); // cap badge
+  rrect(lean - 14 * wf, shY - 1, 8, 4, 2, '#e8c85a'); // epaulettes
+  rrect(lean + 14 * wf - 8, shY - 1, 8, 4, 2, '#e8c85a');
+  limb(lean - 9.5 * wf, hipY, lean + 9.5 * wf, hipY, 4, '#10141f'); // belt
+  blob(lean, hipY, 2.2, 2.2, '#e8c85a'); // buckle
+  if (fy > 0.1) { // buttons + chest badge when he faces you
+    blob(lean, shY + 7, 1.3, 1.3, '#e8c85a');
+    blob(lean, shY + 12, 1.3, 1.3, '#e8c85a');
+    blob(lean - 6 * wf, shY + 8, 2, 2, '#ffd24d');
+  }
+  // Free arm swings; flashlight arm bends out with a visible gap between
+  // torch and body, barrel and lens on the exact heading of the cone.
+  const armSwing = moving ? swing * 4.5 : 0;
+  const freeSide = fx >= 0 ? -1 : 1;
+  limb(lean + freeSide * 12 * wf, shY + 3,
+    lean + freeSide * 15 * wf + fx * armSwing, shY + 17, 5.5, '#274276');
+  blob(lean + freeSide * 15 * wf + fx * armSwing, shY + 18, 2.7, 2.7, '#e8c39a');
+  const shX = lean - freeSide * 12 * wf;
+  const handX = fx * 21, handY = shY + 11 + fy * 8;
+  limb(shX, shY + 3, (shX + handX) / 2 + -freeSide * 3, shY + 14, 5.5, '#2e4d8f');
+  limb((shX + handX) / 2 + -freeSide * 3, shY + 14, handX, handY, 5, '#2e4d8f');
+  blob(handX, handY, 2.7, 2.7, '#e8c39a');
+  const tipX = handX + fx * 9, tipY = handY + fy * 5.5;
+  limb(handX, handY, tipX, tipY, 5, '#22262f'); // torch barrel
+  const glow = ctx.createRadialGradient(tipX, tipY, 0, tipX, tipY, 9);
+  glow.addColorStop(0, 'rgba(255,240,181,0.85)');
+  glow.addColorStop(1, 'rgba(255,240,181,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(tipX, tipY, 9, 0, Math.PI * 2); ctx.fill();
+  blob(tipX, tipY, 2.8, 2.8, '#fff6cf'); // lens where the beam starts
+  // Head with flat-topped police cap; dark brim projects toward facing.
+  const hx = lean + fx * 3.5, hy = shY - 9;
+  blob(hx, hy + 1, 8.6, 9, '#e8c39a');
+  if (fy > -0.35) {
+    blob(hx + fx * 3 - 2.8, hy + 2, 1.15, 1.15, '#141a28');
+    blob(hx + fx * 3 + 2.8, hy + 2, 1.15, 1.15, '#141a28');
+  }
+  ctx.fillStyle = '#1d3263'; // cap dome, flat top
+  ctx.beginPath();
+  ctx.ellipse(hx, hy - 2.5, 9.6, 7.6, 0, Math.PI, Math.PI * 2);
+  ctx.lineTo(hx + 9.6, hy - 1); ctx.lineTo(hx - 9.6, hy - 1);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#8fa8cc'; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.ellipse(hx, hy - 2.5, 9.6, 7.6, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+  blob(hx + fx * 8.5, hy - 0.5 + fy * 2.5, 7.5, 3, '#101c38'); // brim
+  blob(hx + fx * 5, hy - 6, 1.9, 1.9, '#e8c85a'); // cap badge
   ctx.restore();
 }
 
@@ -745,7 +820,7 @@ function drawWorld() {
   }
   // Vision cones above the floor, below the actors.
   for (const c of cameras) drawCone(c, 150, 0.85, c.suspicion);
-  for (const g of guards) drawCone(g, 168, 1.25, g.suspicion);
+  for (const g of guards) drawCone({ x: g.x + Math.cos(g.angle) * 26, y: g.y - 14 + Math.sin(g.angle) * 8, angle: g.angle }, 168, 1.25, g.suspicion); // cone starts at the torch lens
   // Coins in flight / landed, spinning on their edge axis.
   for (const coin of coinsThrown) drawCoin(coin);
   // CCTV cameras: wall bracket, housing, lens, blinking red LED.
@@ -764,10 +839,10 @@ function drawWorld() {
       ctx.lineTo(tx + Math.cos(g.tellAngle - 2.5) * 6, ty + Math.sin(g.tellAngle - 2.5) * 6);
       ctx.closePath(); ctx.fill();
     }
-    drawGuard(g, 1.32);
+    drawGuard(g, 1.15);
     suspicionBar(g.x, g.y, g.suspicion);
   }
-  drawThief(player, 1.32);
+  drawThief(player, 1.15);
   // Context prompt: teach E exactly when it does something.
   if (screen === 'play' && !helpOpen) {
     let prompt = null;
@@ -887,13 +962,13 @@ function drawHelp(isTitle) {
   ctx.font = 'bold 19px Georgia, serif';
   ctx.fillText('Goal: steal the glowing RELIC, then reach the green EXIT unseen.', W / 2, y + 84);
   // Legend with the real characters, so players know who is who.
-  drawThief({ x: x + 92, y: y + 126, angle: 0, sneak: false, moving: true, walk: 1.2 }, 1.5);
-  drawGuard({ x: x + w - 92, y: y + 126, angle: Math.PI, state: 'patrol', movingNow: true, walk: 1.2 }, 1.5);
+  drawThief({ x: x + 92, y: y + 148, angle: 0.5, sneak: false, moving: true, walk: 1.2 }, 1.3);
+  drawGuard({ x: x + w - 92, y: y + 148, angle: Math.PI - 0.5, state: 'patrol', movingNow: true, walk: 1.2 }, 1.3);
   ctx.font = 'bold 15px Georgia, serif';
   ctx.fillStyle = '#a8c8e8';
-  ctx.fillText('YOU — the thief', x + 92, y + 162);
+  ctx.fillText('YOU — the thief', x + 92, y + 172);
   ctx.fillStyle = '#d8d2ae';
-  ctx.fillText('GUARD — avoid his light', x + w - 92, y + 162);
+  ctx.fillText('GUARD — avoid his light', x + w - 92, y + 172);
   const rows = [
     ['WASD / Arrows', 'Move. Running is LOUD — blue ring = how far guards hear.'],
     ['Hold Shift', 'Sneak: slow, silent, harder to see. Hide behind crates.'],
