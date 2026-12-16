@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GHOSTLIGHT — Steal the Relic, Vanish Unseen</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05070d; height: 100%; }
+  body { display: flex; align-items: center; justify-content: center; min-height: 100vh;
+         font-family: Georgia, 'Times New Roman', serif; }
+  #wrap { position: relative; width: 960px; height: 640px; }
+  canvas { display: block; width: 960px; height: 640px; background: #0a0e1a;
+           box-shadow: 0 0 60px rgba(30, 60, 120, .45), 0 0 0 1px #1c2a4a; cursor: crosshair; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="game" width="960" height="640"></canvas></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

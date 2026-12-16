@@ -1,4 +1,4 @@
-# GHOSTLIGHT — Steal the Relic, Vanish Unseen: 3 Floors, 9 Flashlight Guards, 4 Cameras, 1 Ghost Rating
+# GHOSTLIGHT — Steal the Relic, Vanish Unseen: 3 Floors, 9 Flashlight Guards, 4 Cameras, 3 Pivot Walls, 1 Ghost Rating
 
 [![make.fun](https://make.fun/badge/best-stealth-game-20261216-1200.svg)](https://make.fun/bounty/best-stealth-game-20261216-1200)
 [![entry](https://make.fun/badge/best-stealth-game-20261216-1200/GeMseN-Test/ghostlight-heist.svg)](https://make.fun/bounty/best-stealth-game-20261216-1200)
@@ -28,7 +28,7 @@ No network, no build step, no library. Every file the game loads is under `game/
 - WASD / arrow keys — move (running is loud, guards hear the ring)
 - Hold Shift — sneak (slow, silent, harder to see)
 - Mouse aim + click / Space — throw a coin to distract guards
-- E — switch a nearby lamp off or on; take the relic; use the exit
+- E — swing a pivot wall by its brass hinge, or switch a nearby lamp off/on
 - R — restart the floor, P — pause, M — mute
 
 ## What is inside
@@ -37,6 +37,7 @@ No network, no build step, no library. Every file the game loads is under `game/
 - Vision cones clipped by walls, gradual suspicion with last-seen investigation
 - Patrol pause-and-look with a next-direction tell before each turn
 - Noise rings, coin distractions, switchable lamps, light/dark eye meter
+- 3 hinged pivot walls: swing cover 90 degrees, dashed outline shows where it lands
 - Ghost / Shadow / Seen rating per floor, timer, coins and alerts counted
 - Original art and sound, drawn and synthesized in code (WebAudio, no assets)
 
