@@ -12,8 +12,11 @@ code with a clear facing direction and walk cycle. Three floors of one dark
 building, one glowing relic per floor, and an exit that only opens once the
 relic is in your bag. Guards sweep the rooms with flashlight cones that are
 clipped by walls and turn amber, then red, as their suspicion meter fills.
-Cameras rotate on fixed arcs. Running is loud — your noise ring is drawn on
-the floor — sneaking is silent and crouched. Throw coins with the mouse to
+Wall-mounted CCTV cameras — bracket, housing, hooded lens, blinking red
+LED — sweep fixed arcs, and being spotted by a guard or a camera sets off
+a repeating two-tone alarm (M mutes everything, alarm included). Running
+is loud — your noise ring is drawn on the floor — sneaking is silent and
+crouched. Throw spinning gold coins with the mouse to
 pull a guard's eyes where you want them, kill lamps to carve dark routes, and
 watch your eye meter: it tells you exactly how visible you are. Finish a
 floor never spotted for the Ghost rating. A how-to-play card opens the game

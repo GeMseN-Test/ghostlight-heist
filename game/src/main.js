@@ -31,6 +31,7 @@ let player = null, relic = null, exitTile = null;
 let hasRelic = false, coinCount = 0, alerts = 0, peakSuspicion = 0;
 let floorTime = 0, totalTime = 0, totalAlerts = 0, ratings = [];
 let message = '', messageT = 0, paused = false, shake = 0, helpOpen = false;
+let animT = 0; // always runs, even on the title card: CCTV LEDs keep blinking
 const HELP_BTN = { x: 848, y: 7, w: 98, h: 26 };
 let mouse = { x: W / 2, y: H / 2 };
 const keys = new Set();
@@ -64,7 +65,14 @@ function loadFloor(idx) {
   pivots = (def.pivots || []).map(p => ({ hx: p.hx, hy: p.hy, vertical: false }));
   cameras = def.cameras.map(c => {
     const p = tileCenter(c.x, c.y);
-    return { x: p.x, y: p.y, base: c.base, sweep: c.sweep, speed: c.speed, angle: c.base, suspicion: 0, t: Math.random() * 6 };
+    // Which wall is this camera bolted to? The bracket is drawn reaching
+    // that way, so the housing reads as wall-mounted, not floating.
+    let mount = c.base + Math.PI;
+    if (grid[c.y - 1] && grid[c.y - 1][c.x] === '#') mount = -Math.PI / 2;
+    else if (grid[c.y + 1] && grid[c.y + 1][c.x] === '#') mount = Math.PI / 2;
+    else if (grid[c.y][c.x + 1] === '#') mount = 0;
+    else if (grid[c.y][c.x - 1] === '#') mount = Math.PI;
+    return { x: p.x, y: p.y, base: c.base, sweep: c.sweep, speed: c.speed, angle: c.base, suspicion: 0, t: Math.random() * 6, mount };
   });
   say(`${def.name} — steal ${def.relic}, then reach the EXIT.`);
 }
@@ -213,7 +221,7 @@ function throwCoin() {
   if (screen !== 'play' || coinCount <= 0) return;
   coinCount--;
   const tx = clamp(mouse.x, 20, W - 20), ty = clamp(mouse.y - HUD, 20, H - HUD - 20);
-  coinsThrown.push({ x: player.x, y: player.y, sx: player.x, sy: player.y, tx, ty, t: 0, landed: false, life: 6 });
+  coinsThrown.push({ x: player.x, y: player.y, sx: player.x, sy: player.y, tx, ty, t: 0, landed: false, life: 6, spin: Math.random() * Math.PI, spinV: Math.PI * 11, landT: 0 });
   sfx.throwCoin();
 }
 
@@ -267,7 +275,7 @@ function updateGuard(g, dt) {
   peakSuspicion = Math.max(peakSuspicion, g.suspicion);
 
   if (g.suspicion >= 100 && g.state !== 'alert') {
-    g.state = 'alert'; alerts++; sfx.alert(); shake = 6;
+    g.state = 'alert'; alerts++; sfx.alarm(); shake = 6;
     say('Spotted! Break line of sight and hide.');
   }
   if (g.state === 'alert') {
@@ -335,7 +343,7 @@ function updateCamera(c, dt) {
   else c.suspicion = clamp(c.suspicion - 20 * dt, 0, 100);
   peakSuspicion = Math.max(peakSuspicion, c.suspicion);
   if (c.suspicion >= 100) {
-    c.suspicion = 55; alerts++; sfx.alert();
+    c.suspicion = 55; alerts++; sfx.alarm();
     say('Camera alarm! A guard is coming to look.');
     let best = null, bestD = 1e9;
     for (const g of guards) { const d = dist(g, player); if (d < bestD) { bestD = d; best = g; } }
@@ -348,7 +356,7 @@ function updateCamera(c, dt) {
 }
 
 function caught() {
-  screen = 'caught'; sfx.caught(); shake = 10;
+  screen = 'caught'; sfx.alarm(); sfx.caught(); shake = 10;
 }
 
 function floorClear() {
@@ -369,16 +377,29 @@ function update(dt) {
   for (const g of guards) { updateGuard(g, dt); if (screen !== 'play') return; }
   for (const c of cameras) updateCamera(c, dt);
   for (const coin of coinsThrown) {
+    // Spin phase carries through landing: fast in flight (~5.5 turns/s),
+    // then friction bleeds it off and the coin settles face-up with a
+    // short wobble instead of freezing mid-turn.
+    coin.spin = (coin.spin || 0) + (coin.spinV || 0) * dt;
     if (!coin.landed) {
       coin.t += dt * 2.4;
       coin.x = coin.sx + (coin.tx - coin.sx) * Math.min(1, coin.t);
       coin.y = coin.sy + (coin.ty - coin.sy) * Math.min(1, coin.t);
       if (coin.t >= 1) {
-        coin.landed = true; sfx.coin();
+        coin.landed = true; coin.landT = 0; sfx.coin();
         rings.push({ x: coin.x, y: coin.y, r: 6, max: 150, a: 0.55 });
         hearNoise(coin.x, coin.y, 150);
       }
-    } else coin.life -= dt;
+    } else {
+      coin.life -= dt;
+      coin.landT = (coin.landT || 0) + dt;
+      coin.spinV = (coin.spinV || 0) * Math.exp(-3.2 * dt);
+      if (coin.spinV < 2.2) {
+        // Ease the last of the turn onto a face (multiples of PI).
+        const face = Math.round(coin.spin / Math.PI) * Math.PI;
+        coin.spin += (face - coin.spin) * Math.min(1, dt * 7);
+      }
+    }
   }
   coinsThrown = coinsThrown.filter(c => !c.landed || c.life > 0);
   for (const r of rings) { r.r += dt * 190; r.a *= Math.pow(0.12, dt); }
@@ -417,6 +438,95 @@ function drawCone(w, range, fov, suspicion) {
   ctx.strokeStyle = `rgba(${core},0.35)`;
   ctx.lineWidth = 1;
   ctx.stroke();
+}
+
+// A real spinning coin: the face narrows to a bright edge and widens again
+// as it turns, gold rim and a glint that flips sides on alternating faces.
+// Height stays put — only the width breathes, like a coin on its edge axis.
+function drawCoin(coin) {
+  const lift = coin.landed ? 0 : Math.sin(Math.min(1, coin.t) * Math.PI) * 16;
+  const wobble = coin.landed ? Math.abs(Math.sin((coin.landT || 0) * 14)) * 2.2 * Math.exp(-3.5 * (coin.landT || 0)) : 0;
+  const y = coin.y - lift - wobble;
+  // Ground shadow sells the height while it flies.
+  ctx.fillStyle = 'rgba(0,0,0,0.4)';
+  ctx.beginPath(); ctx.ellipse(coin.x, coin.y + 3, 5 - lift * 0.12, 2, 0, 0, Math.PI * 2); ctx.fill();
+  const face = Math.cos(coin.spin || 0);
+  const rx = Math.max(1.1, Math.abs(face) * 6.5); // 13px face -> 2px edge
+  const ry = 6.5;
+  // Rim first, face inside it; edge-on, the rim IS the coin.
+  ctx.fillStyle = '#76501f';
+  ctx.beginPath(); ctx.ellipse(coin.x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+  if (rx > 1.6) {
+    ctx.fillStyle = '#c9962e';
+    ctx.beginPath(); ctx.ellipse(coin.x, y, rx - 1.1, ry - 1.1, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(245,215,122,0.85)';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.ellipse(coin.x, y, Math.max(0.6, rx - 2.4), ry - 2.4, 0, 0, Math.PI * 2); ctx.stroke();
+  }
+  // Glint near the rim; flips side each half-turn, brightest edge-on.
+  const side = face >= 0 ? 1 : -1;
+  ctx.strokeStyle = `rgba(255,240,180,${0.45 + (1 - Math.abs(face)) * 0.55})`;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.ellipse(coin.x, y, rx, ry, 0, side > 0 ? -1.15 : Math.PI - 0.55, side > 0 ? -0.35 : Math.PI + 0.25);
+  ctx.stroke();
+}
+
+// Wall-mounted CCTV: fixed bracket bolted to the wall, housing pivoting on
+// it, hooded lens facing the sweep, red LED blinking. Drawn over its cone
+// so the silhouette stays crisp against the beam.
+function drawCamera(c) {
+  const mx = Math.cos(c.mount), my = Math.sin(c.mount);
+  const plateX = c.x + mx * 17, plateY = c.y + my * 17;
+  const pivotX = c.x - Math.cos(c.angle) * 5, pivotY = c.y - Math.sin(c.angle) * 5;
+  // Mounting plate flat on the wall + bracket arm to the pivot.
+  ctx.save();
+  ctx.translate(plateX, plateY); ctx.rotate(c.mount);
+  ctx.fillStyle = '#23272f';
+  ctx.fillRect(-2, -7, 4, 14);
+  ctx.strokeStyle = '#79828d'; ctx.lineWidth = 1;
+  ctx.strokeRect(-2, -7, 4, 14);
+  ctx.fillStyle = '#9aa5bd';
+  ctx.beginPath(); ctx.arc(0, -4.5, 1.1, 0, Math.PI * 2); ctx.arc(0, 4.5, 1.1, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = '#3a4049'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(plateX, plateY); ctx.lineTo(pivotX, pivotY); ctx.stroke();
+  ctx.strokeStyle = 'rgba(121,130,141,0.7)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(plateX, plateY - 1); ctx.lineTo(pivotX, pivotY - 1); ctx.stroke();
+  // Housing: 22x12 charcoal box, lens at the front under a short hood.
+  ctx.save();
+  ctx.translate(c.x, c.y); ctx.rotate(c.angle); ctx.scale(1.18, 1.18);
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(-10, -4, 23, 12); // drop shadow, offset down-screen-ish
+  ctx.fillStyle = '#30343c';
+  ctx.beginPath(); ctx.roundRect(-11, -6, 22, 12, 2.5); ctx.fill();
+  ctx.strokeStyle = '#79828d'; ctx.lineWidth = 1.1; ctx.stroke();
+  ctx.fillStyle = '#454c57';
+  ctx.fillRect(-11, -6, 22, 3); // top edge highlight
+  ctx.fillStyle = '#1d2129';
+  ctx.fillRect(6, -6.8, 6.5, 13.6); // hood overhang
+  ctx.strokeStyle = '#79828d'; ctx.strokeRect(6, -6.8, 6.5, 13.6);
+  // Lens: dark glass, blue glint, red record dot at its heart.
+  ctx.fillStyle = '#0a0e16';
+  ctx.beginPath(); ctx.ellipse(10.5, 0, 2.6, 4.4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#5c7ba6'; ctx.lineWidth = 1; ctx.stroke();
+  ctx.fillStyle = 'rgba(140,190,255,0.9)';
+  ctx.beginPath(); ctx.arc(10.2, -1.8, 1.1, 0, Math.PI * 2); ctx.fill();
+  // Blinking red LED near the rear corner: 150ms every 900ms, solid and
+  // brighter once the camera is onto you.
+  const hot = c.suspicion > 45;
+  const lit = hot || (animT % 0.9) < 0.15;
+  if (lit) {
+    const glow = ctx.createRadialGradient(-8, -3.6, 0, -8, -3.6, 7);
+    glow.addColorStop(0, 'rgba(255,60,45,0.75)');
+    glow.addColorStop(1, 'rgba(255,60,45,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(-8, -3.6, 7, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = lit ? '#ff3c2d' : '#6e2a24';
+  ctx.beginPath(); ctx.arc(-8, -3.6, 1.7, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  suspicionBar(c.x, c.y, c.suspicion);
 }
 
 function suspicionBar(x, y, value) {
@@ -636,23 +746,10 @@ function drawWorld() {
   // Vision cones above the floor, below the actors.
   for (const c of cameras) drawCone(c, 150, 0.85, c.suspicion);
   for (const g of guards) drawCone(g, 168, 1.25, g.suspicion);
-  // Coins in flight / landed.
-  for (const coin of coinsThrown) {
-    const lift = coin.landed ? 0 : Math.sin(Math.min(1, coin.t) * Math.PI) * 16;
-    ctx.fillStyle = '#ffd24d';
-    ctx.beginPath(); ctx.arc(coin.x, coin.y - lift, 4, 0, Math.PI * 2); ctx.fill();
-  }
-  // Cameras.
-  for (const c of cameras) {
-    ctx.fillStyle = '#1b2338';
-    ctx.beginPath(); ctx.arc(c.x, c.y, 10, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#7f8fb3'; ctx.stroke();
-    ctx.fillStyle = c.suspicion > 45 ? '#ff4632' : '#ff8a5c';
-    ctx.beginPath();
-    ctx.arc(c.x + Math.cos(c.angle) * 6, c.y + Math.sin(c.angle) * 6, 3.5, 0, Math.PI * 2);
-    ctx.fill();
-    suspicionBar(c.x, c.y, c.suspicion);
-  }
+  // Coins in flight / landed, spinning on their edge axis.
+  for (const coin of coinsThrown) drawCoin(coin);
+  // CCTV cameras: wall bracket, housing, lens, blinking red LED.
+  for (const c of cameras) drawCamera(c);
   // Guards: navy uniform, cap brim toward facing, flashlight dot, tell arrow.
   for (const g of guards) {
     if (g.tellAngle !== null && g.tellAngle !== undefined) {
@@ -924,7 +1021,14 @@ function stageShot(n) {
     g.wait = 0; g.path = [];
   });
   if (pose.relic) { relic.taken = true; hasRelic = true; }
-  if (pose.coinAt) coinsThrown.push({ x: pose.coinAt[0] * TILE, y: pose.coinAt[1] * TILE, landed: true, life: 6, t: 1 });
+  if (pose.coinAt) {
+    // Three landed coins frozen at face / edge / three-quarter turn, so the
+    // screenshot proves the spin instead of one lucky frame.
+    [0.15, Math.PI / 2 - 0.12, 2.35].forEach((spin, i) => {
+      coinsThrown.push({ x: pose.coinAt[0] * TILE + (i - 1) * 30, y: pose.coinAt[1] * TILE, landed: true, life: 6, t: 1, spin, spinV: 0, landT: 2 });
+    });
+    coinsThrown.push({ x: pose.coinAt[0] * TILE - 70, y: pose.coinAt[1] * TILE - 34, sx: 0, sy: 0, tx: 0, ty: 0, landed: false, life: 6, t: 0.55, spin: 0.85, spinV: 0, landT: 0 });
+  }
   if (pose.ringAt) rings.push({ x: pose.ringAt[0] * TILE, y: pose.ringAt[1] * TILE, r: 74, max: 150, a: 0.5 });
   mouse.x = player.x + 150; mouse.y = player.y + HUD - 40;
   message = ''; messageT = 0;
@@ -940,7 +1044,8 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
-  update(dt);
+  animT += dt;
+  if (!shotParam) update(dt); // staged shots hold their pose; LEDs still blink
   draw();
   requestAnimationFrame(frame);
 }
