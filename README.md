@@ -6,14 +6,20 @@
 [![reward](https://make.fun/badge/best-stealth-game-20261216-1200/GeMseN-Test/ghostlight-heist/reward.svg)](https://make.fun/bounty/best-stealth-game-20261216-1200)
 
 A noir top-down stealth heist that runs offline in a desktop browser. You are the
-thief. Three floors of one dark building, one glowing relic per floor, and an
-exit that only opens once the relic is in your bag. Guards sweep the rooms with
-flashlight cones that are clipped by walls and turn amber, then red, as their
-suspicion meter fills. Cameras rotate on fixed arcs. Running is loud — your
-noise ring is drawn on the floor — sneaking is silent. Throw coins with the
-mouse to pull a guard's eyes where you want them, kill lamps to carve dark
-routes, and watch your eye meter: it tells you exactly how visible you are.
-Finish a floor never spotted for the Ghost rating.
+thief — wide-brim hat, mask, red scarf — sneaking past uniformed guards with
+peaked caps and flashlights in hand, every character drawn and animated in
+code with a clear facing direction and walk cycle. Three floors of one dark
+building, one glowing relic per floor, and an exit that only opens once the
+relic is in your bag. Guards sweep the rooms with flashlight cones that are
+clipped by walls and turn amber, then red, as their suspicion meter fills.
+Cameras rotate on fixed arcs. Running is loud — your noise ring is drawn on
+the floor — sneaking is silent and crouched. Throw coins with the mouse to
+pull a guard's eyes where you want them, kill lamps to carve dark routes, and
+watch your eye meter: it tells you exactly how visible you are. Finish a
+floor never spotted for the Ghost rating. A how-to-play card opens the game
+(goal, every control, cone and meter meanings, with the thief and guard
+labelled) and reopens any time with H or the HELP button; context prompts
+teach E exactly when a lamp or pivot wall is in reach.
 
 ## Play
 
@@ -29,7 +35,7 @@ No network, no build step, no library. Every file the game loads is under `game/
 - Hold Shift — sneak (slow, silent, harder to see)
 - Mouse aim + click / Space — throw a coin to distract guards
 - E — swing a pivot wall by its brass hinge, or switch a nearby lamp off/on
-- R — restart the floor, P — pause, M — mute
+- R — restart the floor, P — pause, M — mute, H / HELP button — how-to-play card
 
 ## What is inside
 

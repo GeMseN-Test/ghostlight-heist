@@ -30,7 +30,8 @@ let grid = [], lamps = [], guards = [], cameras = [], coinsThrown = [], rings = 
 let player = null, relic = null, exitTile = null;
 let hasRelic = false, coinCount = 0, alerts = 0, peakSuspicion = 0;
 let floorTime = 0, totalTime = 0, totalAlerts = 0, ratings = [];
-let message = '', messageT = 0, paused = false, shake = 0;
+let message = '', messageT = 0, paused = false, shake = 0, helpOpen = false;
+const HELP_BTN = { x: 848, y: 7, w: 98, h: 26 };
 let mouse = { x: W / 2, y: H / 2 };
 const keys = new Set();
 
@@ -95,8 +96,12 @@ function collides(x, y, r) {
 }
 
 function moveActor(a, dx, dy) {
+  const ox = a.x, oy = a.y;
   if (!collides(a.x + dx, a.y, a.r)) a.x += dx;
   if (!collides(a.x, a.y + dy, a.r)) a.y += dy;
+  const moved = Math.hypot(a.x - ox, a.y - oy);
+  a.walk = (a.walk || 0) + moved * 0.55; // stride phase for leg/arm swing
+  a.movingNow = moved > 0.01;
 }
 
 // Line of sight: sample along the segment; crates only hide a sneaking thief.
@@ -355,7 +360,7 @@ function floorClear() {
 }
 
 function update(dt) {
-  if (screen !== 'play' || paused) return;
+  if (screen !== 'play' || paused || helpOpen) return;
   floorTime += dt;
   if (messageT > 0) messageT -= dt;
   shake = Math.max(0, shake - dt * 22);
@@ -424,6 +429,107 @@ function suspicionBar(x, y, value) {
   ctx.font = 'bold 13px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.fillText(value > 85 ? '!' : '?', x, y - 34);
+}
+
+// --- Characters, drawn facing +x then rotated to the actor's angle. -------
+// Silhouette first (Codex design review): thief = wide hat + tapered coat +
+// mask; guard = square shoulders + peaked cap + flashlight in hand. Legs and
+// free arm swing with stride phase; sneaking crouches the thief forward.
+function limb(x1, y1, x2, y2, w, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+}
+function blob(x, y, rx, ry, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawThief(p, scale = 1) {
+  const swing = p.movingNow || p.moving ? Math.sin(p.walk || 0) : 0;
+  const crouch = p.sneak ? 2.5 : 0;
+  ctx.save();
+  ctx.translate(p.x, p.y); ctx.rotate(p.angle); ctx.scale(scale, scale);
+  blob(1, 3, 14, 10, 'rgba(0,0,0,0.45)'); // ground shadow
+  // Boots stepping fore/aft, dark trousers.
+  limb(-3, -5, -6 + swing * 5, -6, 4.5, '#232c42');
+  limb(-3, 5, -6 - swing * 5, 6, 4.5, '#232c42');
+  blob(-7 + swing * 5, -6, 3.4, 2.4, '#0d1017');
+  blob(-7 - swing * 5, 6, 3.4, 2.4, '#0d1017');
+  // Scarf tail streaming behind.
+  ctx.fillStyle = '#b8433a';
+  ctx.beginPath();
+  ctx.moveTo(-6, 0); ctx.lineTo(-16 - Math.abs(swing) * 3, -3 + swing * 2);
+  ctx.lineTo(-15, 3); ctx.closePath(); ctx.fill();
+  // Tapered coat: wide shoulders, narrow waist, pale rim so it pops on dark.
+  ctx.fillStyle = p.sneak ? '#2e4a6e' : '#3d5f8a';
+  ctx.strokeStyle = '#a8c8e8'; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(7 + crouch, -8); ctx.lineTo(9 + crouch, 0); ctx.lineTo(7 + crouch, 8);
+  ctx.lineTo(-8, 5.5); ctx.lineTo(-10, 0); ctx.lineTo(-8, -5.5);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  limb(-2, -6, -2, 6, 2.4, '#1c2c44'); // belt
+  blob(-5, 6.5, 3.6, 2.8, '#6b4a26'); // satchel
+  if (hasRelic && p === player) blob(-5, 6.5, 1.8, 1.8, '#ffd24d');
+  // Arms tucked, swinging opposite the legs; skin hands.
+  limb(5 + crouch, -8, 1 - swing * 4, -11, 4, '#33527a');
+  limb(5 + crouch, 8, 1 + swing * 4, 11, 4, '#33527a');
+  blob(1 - swing * 4, -11, 2.2, 2.2, '#e8c39a');
+  blob(1 + swing * 4, 11, 2.2, 2.2, '#e8c39a');
+  // Head: skin, charcoal mask band across the eyes, wide-brim hat.
+  const hx = 8 + crouch;
+  blob(hx, 0, 5.6, 5.2, '#e8c39a');
+  ctx.fillStyle = '#141a28';
+  ctx.fillRect(hx + 1.5, -5.2, 4.6, 10.4); // mask
+  blob(hx + 4.4, -2.4, 1.25, 1.25, '#fff');
+  blob(hx + 4.4, 2.4, 1.25, 1.25, '#fff');
+  blob(hx - 1, 0, 7.0, 6.0, '#1d2c47'); // brim
+  ctx.strokeStyle = '#7fa6cc'; ctx.lineWidth = 1.3;
+  ctx.beginPath(); ctx.ellipse(hx - 1, 0, 7.0, 6.0, 0, 0, Math.PI * 2); ctx.stroke();
+  blob(hx - 1.6, 0, 4.3, 3.8, '#2b4066'); // crown
+  limb(hx - 6.4, -3.4, hx - 6.4, 3.4, 2, '#b8433a'); // hat band
+  ctx.restore();
+}
+
+function drawGuard(g, scale = 1) {
+  const swing = g.movingNow ? Math.sin(g.walk || 0) : 0;
+  const alert = g.state === 'alert';
+  ctx.save();
+  ctx.translate(g.x, g.y); ctx.rotate(g.angle); ctx.scale(scale, scale);
+  blob(1, 3, 14, 10, 'rgba(0,0,0,0.45)');
+  limb(-3, -5, -6 + swing * 5, -6, 4.8, '#2a3049');
+  limb(-3, 5, -6 - swing * 5, 6, 4.8, '#2a3049');
+  blob(-7 + swing * 5, -6, 3.6, 2.5, '#0d1017');
+  blob(-7 - swing * 5, 6, 3.6, 2.5, '#0d1017');
+  // Boxy uniform jacket, square shoulders, gold tabs, dark belt.
+  ctx.fillStyle = alert ? '#8a3a34' : '#5c6248';
+  ctx.strokeStyle = alert ? '#ffb0a0' : '#d8d2ae'; ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(8, -9); ctx.lineTo(10, 0); ctx.lineTo(8, 9);
+  ctx.lineTo(-8, 8); ctx.lineTo(-9, 0); ctx.lineTo(-8, -8);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#e8c85a';
+  ctx.fillRect(4, -10.5, 5, 3); ctx.fillRect(4, 7.5, 5, 3); // shoulder tabs
+  limb(-2, -7.5, -2, 7.5, 2.6, '#1c1f2c'); // belt
+  blob(3, 0, 1.4, 1.4, '#e8c85a'); // chest badge
+  // Free arm swings; torch arm stays locked forward holding the flashlight.
+  limb(6, 9, 2 + swing * 4, 12, 4.2, alert ? '#7c332e' : '#4e543e');
+  blob(2 + swing * 4, 12, 2.2, 2.2, '#e8c39a');
+  limb(6, -9, 13, -6, 4.2, alert ? '#7c332e' : '#4e543e');
+  blob(13, -6, 2.3, 2.3, '#e8c39a');
+  ctx.fillStyle = '#22262f'; // flashlight body + ivory lens at the beam origin
+  ctx.fillRect(13, -8.2, 7, 4.4);
+  blob(20.5, -6, 2.4, 2.8, '#fff0b5');
+  // Head with peaked cap and pale visor pointing the way he looks.
+  blob(8, 0, 5.6, 5.2, '#e8c39a');
+  blob(12.2, -2.4, 1.15, 1.15, '#141a28');
+  blob(12.2, 2.4, 1.15, 1.15, '#141a28');
+  blob(6.4, 0, 5.3, 5.0, '#26355c'); // cap crown
+  ctx.strokeStyle = '#8fa8cc'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.ellipse(6.4, 0, 5.3, 5.0, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#d1c5a0'; // visor
+  ctx.beginPath(); ctx.ellipse(12.6, 0, 3.6, 5, 0, -1.2, 1.2); ctx.fill();
+  blob(6.4, 0, 1.6, 1.6, '#e8c85a'); // cap badge
+  ctx.restore();
 }
 
 function drawWorld() {
@@ -561,39 +667,31 @@ function drawWorld() {
       ctx.lineTo(tx + Math.cos(g.tellAngle - 2.5) * 6, ty + Math.sin(g.tellAngle - 2.5) * 6);
       ctx.closePath(); ctx.fill();
     }
-    ctx.fillStyle = g.state === 'alert' ? '#7c2430' : '#2b3f6e';
-    ctx.beginPath(); ctx.arc(g.x, g.y, 12, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#0a0e1a'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = '#e8c39a';
-    ctx.beginPath(); ctx.arc(g.x, g.y, 6.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#16244a';
-    ctx.beginPath();
-    ctx.arc(g.x + Math.cos(g.angle) * 5, g.y + Math.sin(g.angle) * 5, 5, g.angle - 1.2, g.angle + 1.2);
-    ctx.fill();
-    ctx.fillStyle = '#fff6d8';
-    ctx.beginPath();
-    ctx.arc(g.x + Math.cos(g.angle) * 13, g.y + Math.sin(g.angle) * 13, 3, 0, Math.PI * 2);
-    ctx.fill();
+    drawGuard(g, 1.32);
     suspicionBar(g.x, g.y, g.suspicion);
   }
-  // The thief: dark cloak, pale mask, relic glint when carrying.
-  ctx.fillStyle = player.sneak ? '#101623' : '#1a2338';
-  ctx.beginPath(); ctx.arc(player.x, player.y, player.sneak ? 10 : 11, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#8fd8ff'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = '#f2ead8';
-  ctx.beginPath();
-  ctx.arc(player.x + Math.cos(player.angle) * 4, player.y + Math.sin(player.angle) * 4, 5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#101623';
-  ctx.beginPath();
-  ctx.arc(player.x + Math.cos(player.angle) * 6 - Math.sin(player.angle) * 2.4,
-          player.y + Math.sin(player.angle) * 6 + Math.cos(player.angle) * 2.4, 1.4, 0, Math.PI * 2);
-  ctx.arc(player.x + Math.cos(player.angle) * 6 + Math.sin(player.angle) * 2.4,
-          player.y + Math.sin(player.angle) * 6 - Math.cos(player.angle) * 2.4, 1.4, 0, Math.PI * 2);
-  ctx.fill();
-  if (hasRelic) {
-    ctx.fillStyle = '#ffd24d';
-    ctx.beginPath(); ctx.arc(player.x - Math.cos(player.angle) * 9, player.y - Math.sin(player.angle) * 9, 4, 0, Math.PI * 2); ctx.fill();
+  drawThief(player, 1.32);
+  // Context prompt: teach E exactly when it does something.
+  if (screen === 'play' && !helpOpen) {
+    let prompt = null;
+    for (const p of pivots) {
+      const h = tileCenter(p.hx, p.hy);
+      if (Math.hypot(player.x - h.x, player.y - h.y) < 64) prompt = 'E — swing the wall';
+    }
+    if (!prompt) for (const l of lamps)
+      if (Math.hypot(player.x - l.x, player.y - l.y) < 52)
+        prompt = l.on ? 'E — turn lamp OFF (dark = safe)' : 'E — turn lamp on';
+    if (prompt) {
+      ctx.font = 'bold 14px Georgia, serif';
+      ctx.textAlign = 'center';
+      const w = ctx.measureText(prompt).width + 22;
+      ctx.fillStyle = 'rgba(5,7,13,0.82)';
+      ctx.fillRect(player.x - w / 2, player.y - 52, w, 24);
+      ctx.strokeStyle = '#ffd24d'; ctx.lineWidth = 1;
+      ctx.strokeRect(player.x - w / 2, player.y - 52, w, 24);
+      ctx.fillStyle = '#ffe9a8';
+      ctx.fillText(prompt, player.x, player.y - 36);
+    }
   }
   // Aim line for the coin throw.
   if (screen === 'play' && coinCount > 0) {
@@ -617,21 +715,31 @@ function drawHUD() {
   ctx.fillText(`GHOSTLIGHT · ${FLOORS[floorIdx].name}`, 14, 25);
   ctx.font = '14px Georgia, serif';
   ctx.fillStyle = hasRelic ? '#4dff9d' : '#ffd24d';
-  ctx.fillText(hasRelic ? 'Relic in bag → EXIT' : `Steal ${FLOORS[floorIdx].relic}`, 400, 25);
+  ctx.fillText(hasRelic ? 'Relic in bag → EXIT' : `Steal ${FLOORS[floorIdx].relic}`, 372, 25);
   ctx.fillStyle = '#e9e2cf';
-  ctx.fillText(`Coins ${coinCount}`, 620, 25);
+  ctx.fillText(`Coins ${coinCount}`, 566, 25);
   const mm = String(Math.floor(floorTime / 60)), ss = String(Math.floor(floorTime % 60)).padStart(2, '0');
-  ctx.fillText(`${mm}:${ss}`, 700, 25);
+  ctx.fillText(`${mm}:${ss}`, 642, 25);
   // Eye meter: the honest visibility readout.
   const v = player ? visibility() : 0;
   ctx.fillStyle = '#9aa5bd';
-  ctx.fillText('EYE', 756, 25);
+  ctx.fillText('EYE', 692, 25);
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
-  ctx.fillRect(792, 14, 110, 12);
+  ctx.fillRect(726, 14, 104, 12);
   ctx.fillStyle = v > 0.7 ? '#ff4632' : v > 0.42 ? '#ffb03c' : '#4dff9d';
-  ctx.fillRect(792, 14, 110 * v, 12);
+  ctx.fillRect(726, 14, 104 * v, 12);
   ctx.strokeStyle = '#59637c';
-  ctx.strokeRect(792, 14, 110, 12);
+  ctx.strokeRect(726, 14, 104, 12);
+  // Help button, always visible, reopens the how-to-play card.
+  ctx.fillStyle = helpOpen ? '#2b4066' : '#16244a';
+  ctx.fillRect(HELP_BTN.x, HELP_BTN.y, HELP_BTN.w, HELP_BTN.h);
+  ctx.strokeStyle = '#8fd8ff'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(HELP_BTN.x, HELP_BTN.y, HELP_BTN.w, HELP_BTN.h);
+  ctx.fillStyle = '#dff2ff';
+  ctx.font = 'bold 14px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('?  HELP (H)', HELP_BTN.x + HELP_BTN.w / 2, HELP_BTN.y + 18);
+  ctx.textAlign = 'left';
   if (messageT > 0 && message) {
     ctx.textAlign = 'center';
     ctx.font = 'italic 16px Georgia, serif';
@@ -664,6 +772,61 @@ function panel(title, lines, footer) {
   ctx.fillText(footer, W / 2, 250 + lines.length * 30 + 44);
 }
 
+// How-to-play card: shown at the start and reopenable any time with H or the
+// HELP button. Simple English, every line matches a real control below.
+function drawHelp(isTitle) {
+  ctx.fillStyle = 'rgba(4,6,12,0.78)';
+  ctx.fillRect(0, 0, W, H);
+  const x = 96, y = 64, w = W - 192, h = H - 128;
+  ctx.fillStyle = '#0d1526';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#ffd24d'; ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, w, h);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#ffd24d';
+  ctx.font = 'bold 40px Georgia, serif';
+  ctx.fillText(isTitle ? 'GHOSTLIGHT' : 'HOW TO PLAY', W / 2, y + 52);
+  ctx.fillStyle = '#f2ead8';
+  ctx.font = 'bold 19px Georgia, serif';
+  ctx.fillText('Goal: steal the glowing RELIC, then reach the green EXIT unseen.', W / 2, y + 84);
+  // Legend with the real characters, so players know who is who.
+  drawThief({ x: x + 92, y: y + 126, angle: 0, sneak: false, moving: true, walk: 1.2 }, 1.5);
+  drawGuard({ x: x + w - 92, y: y + 126, angle: Math.PI, state: 'patrol', movingNow: true, walk: 1.2 }, 1.5);
+  ctx.font = 'bold 15px Georgia, serif';
+  ctx.fillStyle = '#a8c8e8';
+  ctx.fillText('YOU — the thief', x + 92, y + 162);
+  ctx.fillStyle = '#d8d2ae';
+  ctx.fillText('GUARD — avoid his light', x + w - 92, y + 162);
+  const rows = [
+    ['WASD / Arrows', 'Move. Running is LOUD — blue ring = how far guards hear.'],
+    ['Hold Shift', 'Sneak: slow, silent, harder to see. Hide behind crates.'],
+    ['Mouse + Click / Space', 'Throw a coin where you aim. Guards walk to the noise.'],
+    ['E', 'Lamp on/off for dark routes. Brass hinge: swing the wall.'],
+    ['Stay out of the cones', 'Light cones fill the ? meter. Full meter = spotted!'],
+    ['EYE meter (top)', 'Green = hidden in dark. Red = in bright light, easy to see.'],
+    ['R · P · M · H', 'Restart floor · Pause · Mute · This help card.'],
+  ];
+  ctx.textAlign = 'left';
+  rows.forEach(([key, text], i) => {
+    const ry = y + 198 + i * 36;
+    ctx.fillStyle = '#1c2a4a';
+    ctx.fillRect(x + 36, ry - 20, 196, 28);
+    ctx.strokeStyle = '#59637c'; ctx.lineWidth = 1;
+    ctx.strokeRect(x + 36, ry - 20, 196, 28);
+    ctx.fillStyle = '#8fd8ff';
+    ctx.font = 'bold 15px Georgia, serif';
+    ctx.fillText(key, x + 48, ry);
+    ctx.fillStyle = '#e9e2cf';
+    ctx.font = '16px Georgia, serif';
+    ctx.fillText(text, x + 248, ry);
+  });
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#4dff9d';
+  ctx.font = 'bold 21px Georgia, serif';
+  ctx.fillText(isTitle ? 'Press Enter or click to start the heist' : 'Press H, Esc, or click to close and keep playing',
+    W / 2, y + h - 26);
+}
+
 function draw() {
   ctx.save();
   if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
@@ -672,13 +835,9 @@ function draw() {
   ctx.restore();
   drawHUD();
   if (screen === 'title') {
-    panel('GHOSTLIGHT', [
-      'Steal the Relic, Vanish Unseen — 3 floors, 9 flashlight guards, 4 cameras.',
-      'WASD move (running is loud) · Shift sneak (silent) · Mouse + click throw a coin',
-      'E flips a lamp · R restart floor · P pause · M mute',
-      'Cones turn amber as suspicion fills. Guards hunt your last-seen spot, not you.',
-      'Watch the EYE meter: dark is safe, lamplight is not. Finish unseen for GHOST.',
-    ], 'Press Enter or click to begin the heist');
+    drawHelp(true);
+  } else if (helpOpen && screen === 'play') {
+    drawHelp(false);
   } else if (screen === 'caught') {
     panel('CAUGHT', [
       `A guard grabbed you on ${FLOORS[floorIdx].name}.`,
@@ -711,7 +870,9 @@ window.addEventListener('keydown', e => {
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
   keys.add(k === 'shift' ? 'shift' : k);
   if (k === 'm') say(toggleMute() ? 'Sound off.' : 'Sound on.');
-  if (k === 'p' && screen === 'play') paused = !paused;
+  if (k === 'h' && screen === 'play') helpOpen = !helpOpen;
+  if (k === 'escape' && helpOpen) helpOpen = false;
+  if (k === 'p' && screen === 'play' && !helpOpen) paused = !paused;
   if (screen === 'title' && (k === 'enter' || k === ' ')) startRun();
   else if (screen === 'caught' && (k === 'r' || k === 'enter')) { loadFloor(floorIdx); screen = 'play'; }
   else if (screen === 'floorclear' && (k === 'enter' || k === ' ')) { floorIdx++; loadFloor(floorIdx); screen = 'play'; }
@@ -730,6 +891,10 @@ canvas.addEventListener('mousemove', e => {
 });
 canvas.addEventListener('click', () => {
   ensureAudio();
+  const onHelpBtn = mouse.x >= HELP_BTN.x && mouse.x <= HELP_BTN.x + HELP_BTN.w &&
+                    mouse.y >= HELP_BTN.y && mouse.y <= HELP_BTN.y + HELP_BTN.h;
+  if (screen === 'play' && onHelpBtn) { helpOpen = !helpOpen; return; }
+  if (screen === 'play' && helpOpen) { helpOpen = false; return; }
   if (screen === 'title' || screen === 'win') startRun();
   else if (screen === 'caught') { loadFloor(floorIdx); screen = 'play'; }
   else if (screen === 'floorclear') { floorIdx++; loadFloor(floorIdx); screen = 'play'; }
@@ -768,7 +933,8 @@ function stageShot(n) {
 
 loadFloor(0);
 const shotParam = new URLSearchParams(location.search).get('shot');
-if (shotParam) stageShot(parseInt(shotParam, 10));
+if (shotParam === '0') { screen = 'title'; } // how-to-play card over floor 1
+else if (shotParam) stageShot(parseInt(shotParam, 10));
 
 let last = performance.now();
 function frame(now) {
